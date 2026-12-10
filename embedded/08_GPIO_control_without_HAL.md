@@ -4,7 +4,17 @@
 
 현재 ioc 파일 설정은 다음과 같다. 해당 설정을 직접 구현해볼 것이다.
 
+1. PA0
+    - GPIO mode : Input mode
+    - GPIO Pull-up/Pull-down : Pull-up
+    - User Label : GPIO_SW
 
+2. PC13
+    - GPIO output level : High
+    - GPIO mode : Output Push Pull
+    - GPIO Pull-up/Pull-down : No pull-up and no pull-down
+    - Maximum output speed : Low
+    - User Label : GPIO_LED
 
 ```C
 static void MX_GPIO_Init(void)
@@ -170,10 +180,10 @@ PinState == GPIO_PIN_SET == 1u이다.
 
 PinState 값에 따라 GPIOx->BSRR 값이 달라지는 구조이다. PinState의 초기값은 GPIO_PIN_SET이다.
 GPIOx->BSRR는 파라미터로 사용된 GPIO(현재 설정상 GPIOC)의 BSRR 레지스터에 저장된 값을 의미함. &(GPIOx->BSRR) == 0x40011010이다.
-따라서 PinState가 RESET이면 *(0x40011010) = 8192, SET이면 *(0x40011010) = 8192 << 16u 가 수행된다.
+따라서 PinState가 RESET이면 *(0x40011010) = 8192 << 16u, SET이면 *(0x40011010) = 8192 가 수행된다.
 
 
-### 결론 : HAL_GPIO_WritePin(GPIO_LED_GPIO_Port, GPIO_LED_Pin, GPIO_PIN_SET); 이 문장은 함수의 세번째 파라미터가 RESET이면 *(0x40011010) = 8192, SET이면 *(0x40011010) = 8192 << 16u 과 완전히 동일하다.
+### 결론 : HAL_GPIO_WritePin(GPIO_LED_GPIO_Port, GPIO_LED_Pin, GPIO_PIN_SET); 이 문장은 함수의 세번째 파라미터가 RESET이면 *(0x40011010) = 8192 << 16u, SET이면 *(0x40011010) = 8192 과 완전히 동일하다.
 
 
 * 그동안은 레지스터 내부 값을 초기화할 때 OR 연산을 사용했다. 그런데 지금은 = 연산을 통해 값을 완전히 새로 초기화한다. 그 이유는 다음과 같다.
@@ -320,7 +330,7 @@ config << registeroffset == 2 << 20 == 0b 0010 << 20 == 0b 0010 0000 0000 0000 0
 HAL_GPIO_Init(GPIO_LED_GPIO_Port, &GPIO_InitStruct);와 파라미터가 달라졌고, 이에 따른 함수값들이 달라지지만, 그 구조는 완전히 동일하다.
 
 
-### 결론 : HAL_GPIO_Init(GPIO_SW_GPIO_Port, &GPIO_InitStruct); 이 문장은 *(0x40010800) = 1149518920 과 완전히 같다.
+### 결론 : HAL_GPIO_Init(GPIO_SW_GPIO_Port, &GPIO_InitStruct); 이 문장은 *(0x40010800) = 1149518916 과 완전히 같다.
 
 
 ## 최종결론
@@ -332,32 +342,61 @@ volatile unsigned int *reg0 = 0x40021018;
 volatile unsigned int *reg1 = 0x40011010;
 volatile unsigned int *reg2 = 0x40011004;
 volatile unsigned int *reg3 = 0x40010800;
+volatile unsigned int *reg4 = 0x40010808; // HAL_GPIO_ReadPin에서 사용되는 GPIOA->IDR의 주소.
 
 *reg0 |= 16;
 *reg0 |= 4;
 
-*reg1 = 8192 << 16u; // SET으로 초기값 설정
+*reg1 = 8192; // SET으로 초기값 설정
 
 *reg2 = 1143227460;
 
-*reg3 = 1149518920;
+*reg3 = 1149518916;
 ```
 
 또한 기존에 while(1) 내부에서 작성한 동작 코드인
 
 ```C
+// 0.1초 단위로 깜빡거림
 HAL_GPIO_WritePin(GPIO_LED_GPIO_Port, GPIO_LED_Pin, 1);
 HAL_Delay(100);
 HAL_GPIO_WritePin(GPIO_LED_GPIO_Port, GPIO_LED_Pin, 0);
+HAL_Delay(100);
+
+// 버튼을 누르면 켜지고, 떼면 꺼짐
+if(HAL_GPIO_ReadPin(GPIO_SW_GPIO_Port, GPIO_SW_Pin))
+{
+	HAL_GPIO_WritePin(GPIO_LED_GPIO_Port, GPIO_LED_Pin, 1);
+}
+
+else
+{
+	HAL_GPIO_WritePin(GPIO_LED_GPIO_Port, GPIO_LED_Pin, 0);
+}
+
 HAL_Delay(100);
 ```
 
 또한 다음과 같이 작성할 수 있다.
 
 ```C
+// 0.1초 단위로 깜빡거림
 *reg1 = 8192 << 16u;
 HAL_Delay(100);
 *reg1 = 8192;
+HAL_Delay(100);
+
+// 버튼을 누르면 켜지고, 떼면 꺼짐
+if(*reg4 & 1 != 0)
+{
+    *reg1 = 8192;
+}
+
+else
+{
+    *reg1 = 8192 << 16u;
+}
+
 HAL_Delay(100);
 ```
 
@@ -370,7 +409,6 @@ MX_GPIO_Init();
 
 while (1)
 {
-
 	HAL_GPIO_WritePin(GPIO_LED_GPIO_Port, GPIO_LED_Pin, 1);
 	HAL_Delay(100);
 	HAL_GPIO_WritePin(GPIO_LED_GPIO_Port, GPIO_LED_Pin, 0);
@@ -382,19 +420,34 @@ volatile unsigned int *reg0 = 0x40021018;
 volatile unsigned int *reg1 = 0x40011010;
 volatile unsigned int *reg2 = 0x40011004;
 volatile unsigned int *reg3 = 0x40010800;
+volatile unsigned int *reg4 = 0x40010808;
 
 *reg0 |= 16;
 *reg0 |= 4;
 *reg1 = 8192 << 16u; // SET으로 초기값 설정
 *reg2 = 1143227460;
-*reg3 = 1149518920;
+*reg3 = 1149518916;
 
 while (1)
 {
+    // 0.1초 단위로 깜빡거림
 	*reg1 = 8192 << 16u;
     HAL_Delay(100);
     *reg1 = 8192;
     HAL_Delay(100);
+
+    // 버튼을 누르면 켜지고, 떼면 꺼짐
+    if(*reg4 & 1 != 0)
+	{
+	    *reg1 = 8192;
+	}
+
+	else
+	{
+	    *reg1 = 8192 << 16u;
+	}
+
+	HAL_Delay(100);
 }
 ```
 
@@ -411,4 +464,6 @@ while (1)
 
     - RCC는 무엇인가?
 
-2. 
+2. GPIOA->IDR의 주소는 계속 바뀌던데, 왜 그런걸까?
+
+3. 
