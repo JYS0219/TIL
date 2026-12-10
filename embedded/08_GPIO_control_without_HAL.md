@@ -84,7 +84,7 @@ static void MX_GPIO_Init(void)
 #endif /* UNUSED */
 ```
 
-#### SET_BIT(RCC->APB2ENR, RCC_APB2ENR_IOPCEN);
+### SET_BIT(RCC->APB2ENR, RCC_APB2ENR_IOPCEN);
 
 SET_BIT()에 의해 RCC->APB2ENR와 RCC_APB2ENR_IOPCEN가 OR 연산된다. RCC->APB2ENR은 RCC 그룹에 속하는 APB2ENR라는 이름의 레지스터에 담긴 값이다. 
 &(RCC->APB2ENR) == 0x40021018, RCC->APB2ENR == 1, RCC_APB2ENR_IOPCEN == 16이다. 따라서 이 문장은 RCC->APB2ENR 레지스터에, 기존에 저장된 값에다가 RCC_APB2ENR_IOPCEN 값을 OR 연산한 값을 저장하라는 뜻으로, *(0x40021018) |= 16; 과 완전히 같은 문장이다. 1 OR 16 == 17이므로 실행 결과는 RCC->APB2ENR == 17 이다.
@@ -101,7 +101,7 @@ SET_BIT()에 의해 RCC->APB2ENR와 RCC_APB2ENR_IOPCEN가 OR 연산된다. RCC->
 
 이 문장은 __HAL_RCC_GPIOC_CLK_ENABLE();와 변수 하나를 제외하고 완전히 같다. 이 함수는 RCC_APB2ENR_IOPCEN가 아니라 RCC_APB2ENR_IOPAEN를 사용한다.
 
-#### SET_BIT(RCC->APB2ENR, RCC_APB2ENR_IOPCEN);
+### SET_BIT(RCC->APB2ENR, RCC_APB2ENR_IOPCEN);
 
 과정은 위와 완전히 동일하다. &(RCC->APB2ENR) == 0x40021018, RCC->APB2ENR == 17 (__HAL_RCC_GPIOC_CLK_ENABLE(); 계산 결과에 따라 1에서 17로 초기화됨), RCC_APB2ENR_IOPAEN == 4이다. 따라서 이 문장은 RCC->APB2ENR 레지스터에, 기존에 저장된 값에다가 RCC_APB2ENR_IOPAEN 값을 OR 연산한 값을 저장하라는 뜻으로, *(0x40021018) |= 4; 과 완전히 같은 문장이다. 17 OR 4 == 21이므로 실행 결과는 RCC->APB2ENR == 21 이다.
 
@@ -162,21 +162,21 @@ void assert_failed(uint8_t* file, uint32_t line);
 #define IS_GPIO_PIN_ACTION(ACTION) (((ACTION) == GPIO_PIN_RESET) || ((ACTION) == GPIO_PIN_SET))
 ```
 
-#### assert_param(IS_GPIO_PIN(GPIO_Pin)); assert_param(IS_GPIO_PIN_ACTION(PinState));
+### assert_param(IS_GPIO_PIN(GPIO_Pin)); assert_param(IS_GPIO_PIN_ACTION(PinState));
 
 주석에 따르면 HAL_GPIO_WritePin 함수의 파라미터인 GPIO_Pin, PinState를 검증하는 용도의 함수로 추정됨. 디버깅을 해보면 두 문장들은 실행되지 않고 바로 통과됨. assert_param()은 #if #else 매크로에 따라 USE_FULL_ASSERT가 정의되어 있지 않을 때 실행되는데, 코드 상에서 #define USE_FULL_ASSERT 문장이 주석처리 되어있는 것으로 보아, 두 문장들은 실행되었으나 실질적으로 아무런 동작을 하지 않기 때문에 곧바로 넘어간 것으로 보인다. 그래도 파라미터로 사용된 IS_GPIO_PIN()과 IS_GPIO_PIN_ACTION() 분석은 진행하였다.
 
-#### IS_GPIO_PIN(GPIO_Pin)
+### IS_GPIO_PIN(GPIO_Pin)
 
 GPIO_PIN == GPIO_LED_Pin == 8192, GPIO_PIN_MASK == 65535, ~GPIO_PIN_MASK == 4294901760 이다.
 따라서 (8192 & 65535 == 8192) != 0x00u 이므로 True, (8192 & 4294901760 == 0) == 0x00u 이므로 False이다. True && False == False이므로 리턴값은 0이다.
 
-#### IS_GPIO_PIN_ACTION(PinState)
+### IS_GPIO_PIN_ACTION(PinState)
 
 PinState == GPIO_PIN_SET == 1u이다.
 따라서 (1 == 0) == False, (1 == 1) == True이다. 따라서 False || True == True이므로 리턴값은 1이다.
 
-#### if (PinState != GPIO_PIN_RESET) GPIOx->BSRR = GPIO_Pin; else GPIOx->BSRR = (uint32_t)GPIO_Pin << 16u;
+### if (PinState != GPIO_PIN_RESET) GPIOx->BSRR = GPIO_Pin; else GPIOx->BSRR = (uint32_t)GPIO_Pin << 16u;
 
 PinState 값에 따라 GPIOx->BSRR 값이 달라지는 구조이다. PinState의 초기값은 GPIO_PIN_SET이다.
 GPIOx->BSRR는 파라미터로 사용된 GPIO(현재 설정상 GPIOC)의 BSRR 레지스터에 저장된 값을 의미함. &(GPIOx->BSRR) == 0x40011010이다.
@@ -186,7 +186,7 @@ GPIOx->BSRR는 파라미터로 사용된 GPIO(현재 설정상 GPIOC)의 BSRR �
 ### 결론 : HAL_GPIO_WritePin(GPIO_LED_GPIO_Port, GPIO_LED_Pin, GPIO_PIN_SET); 이 문장은 함수의 세번째 파라미터가 RESET이면 *(0x40011010) = 8192 << 16u, SET이면 *(0x40011010) = 8192 과 완전히 동일하다.
 
 
-* 그동안은 레지스터 내부 값을 초기화할 때 OR 연산을 사용했다. 그런데 지금은 = 연산을 통해 값을 완전히 새로 초기화한다. 그 이유는 다음과 같다.
+그동안은 레지스터 내부 값을 초기화할 때 OR 연산을 사용했다. 그런데 지금은 = 연산을 통해 값을 완전히 새로 초기화한다. 그 이유는 다음과 같다.
 
 - 레퍼런스 매뉴얼에서 GPIOx_BSRR 파티를 보면, BSRR 레지스터는 총 4바이트 공간을 사용하고, 0~15 비트는 SET일때, 16~31 비트는 RESET일때 사용한다.
 - 현재 우리가 다루는 핀은 PC13이다. 이는 GPIOC 포트의 13번 핀이라는 뜻이다. 따라서 우리는 GPIOC_BSRR의 13번 비트를 조작하고자 하는 것이다.
@@ -277,26 +277,26 @@ void HAL_GPIO_Init(GPIO_TypeDef  *GPIOx, GPIO_InitTypeDef *GPIO_Init)
 #define READ_REG(REG)         ((REG))
 ```
 
-#### while (((GPIO_Init->Pin) >> position) != 0x00u)
+### while (((GPIO_Init->Pin) >> position) != 0x00u)
 
 GPIO_Init->Pin == 8192 == 0b 0010 0000 0000 0000이고, position은 현재 0이다. position은 while문이 한바퀴 돌 때마다 1씩 증가한다.
 while문의 조건문은 (GPIO_Init->Pin) >> position != 0x00u 이다. 이는 position == 14이 되어서 8192 >> 14 == 0 이 되었을 때 처음으로 거짓이 되어 반복문을 탈출한다. 따라서 position이 0~13 인 13바퀴동안 내부 문장들이 반복실행된다.
 
 ioposition의 초기값은 0x01이고, position의 값 만큼 왼쪽으로 쉬프트된다. iocurrent는 GPIO_Init->Pin과 ioposition의 AND 연산값이다.
 
-#### if (iocurrent == ioposition)
+### if (iocurrent == ioposition)
 
 맨 처음 반복에서, position == 0, GPIO_Init->Pin == 0b 0010 0000 0000 0000, ioposition == 0b 0000 0000 0000 0001이다. 따라서 iocurrent 값은 0이다.
 두번째 바퀴에서는, position == 1, GPIO_Init->Pin == 0b 0010 0000 0000 0000, ioposition == 0b 0000 0000 0000 0010이다. 따라서 iocurrent 값은 0이다.
 따라서 position == 13, GPIO_Init->Pin == 0b 0010 0000 0000 0000, ioposition == 0b 0010 0000 0000 0000일 때, iocurrent 값이 ioposition과 같아져 
 if 조건문이 참이 되어 내부로 진입할 수 있게 된다.
 
-#### switch (GPIO_Init->Mode) { case GPIO_MODE_OUTPUT_PP: ...}
+### switch (GPIO_Init->Mode) { case GPIO_MODE_OUTPUT_PP: ...}
 
 현재 GPIO_Init->Mode == GPIO_MODE_OUTPUT_PP 이므로 해당 case로 이동한다. GPIO_Init->Speed == 2, GPIO_CR_CNF_GP_OUTPUT_PP == 0이므로
 config == 2가 된다.
 
-#### configregister = (iocurrent < GPIO_PIN_8) ? &GPIOx->CRL     : &GPIOx->CRH;
+### configregister = (iocurrent < GPIO_PIN_8) ? &GPIOx->CRL     : &GPIOx->CRH;
 
 iocurrent == 8192, GPIO_PIN_8 == 256이므로 삼항연산자의 조건문은 거짓이다. &GPIOx->CRH == 0x40011004 이다.
 따라서 configregister == 0x40011004이다.
@@ -304,12 +304,12 @@ iocurrent == 8192, GPIO_PIN_8 == 256이므로 삼항연산자의 조건문은 �
 위 문장을 해석해보자. &GPIOx->CRL == 0x40011000, &GPIOx->CRH == 0x40011004으로 서로 붙어있는 레지스터이다. 각각 4바이트 공간을 사용한다.
 GPIO_PIN_8을 기준으로 configregister가 사용하는 레지스터가 달라지는 것으로 보아, 0~7번 핀은 해당 GPIO의 CRL 레지스터를, 8~15번 핀은 CRH를 사용하도록 설계했다는 것을 확인할 수 있다. 현재 PC13 핀을 다루고 있기 때문에 GPIOC의 CRH 레지스터에 13번 핀의 정보를 저장한다는 것을 추측해볼 수 있다.
 
-#### registeroffset = (iocurrent < GPIO_PIN_8) ? (position << 2u) : ((position - 8u) << 2u);
+### registeroffset = (iocurrent < GPIO_PIN_8) ? (position << 2u) : ((position - 8u) << 2u);
 
 마찬가지로 삼항연산자의 조건문은 거짓이다. position == 13이므로 position - 8u == 5이다. 5 == 0b 0101이다. 
 따라서 registeroffset == 0b 0001 0100 == 20이다.
 
-#### MODIFY_REG((*configregister), ((GPIO_CRL_MODE0 | GPIO_CRL_CNF0) << registeroffset), (config << registeroffset));
+### MODIFY_REG((*configregister), ((GPIO_CRL_MODE0 | GPIO_CRL_CNF0) << registeroffset), (config << registeroffset));
 
 *configregister == 1145324612, GPIO_CRL_MODE0 == 3, GPIO_CRL_CNF0 == 12, registeroffset == 20, config == 2이다.
 GPIO_CRL_MODE0 | GPIO_CRL_CNF0 == 3 | 12 == 0b 0011 | 0b 1100 == 0b 1111 이다. 0b1111 << 20 == 0b 1111 0000 0000 0000 0000 0000 == 15,728,640이다.
