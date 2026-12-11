@@ -164,12 +164,12 @@ void assert_failed(uint8_t* file, uint32_t line);
 
 ### assert_param(IS_GPIO_PIN(GPIO_Pin)); assert_param(IS_GPIO_PIN_ACTION(PinState));
 
-주석에 따르면 HAL_GPIO_WritePin 함수의 파라미터인 GPIO_Pin, PinState를 검증하는 용도의 함수로 추정됨. 디버깅을 해보면 두 문장들은 실행되지 않고 바로 통과됨. assert_param()은 #if #else 매크로에 따라 USE_FULL_ASSERT가 정의되어 있지 않을 때 실행되는데, 코드 상에서 #define USE_FULL_ASSERT 문장이 주석처리 되어있는 것으로 보아, 두 문장들은 실행되었으나 실질적으로 아무런 동작을 하지 않기 때문에 곧바로 넘어간 것으로 보인다. 그래도 파라미터로 사용된 IS_GPIO_PIN()과 IS_GPIO_PIN_ACTION() 분석은 진행하였다.
+주석에 따르면 HAL_GPIO_WritePin 함수의 파라미터인 GPIO_Pin, PinState를 검증하는 용도의 함수로 추정됨. 디버깅을 해보면 두 문장들은 실행되지 않고 바로 통과됨. assert_param()은 #if #else 매크로에 따라 USE_FULL_ASSERT가 정의되어 있지 않을 때 실행되는데, 코드 상에서 #define USE_FULL_ASSERT 문장이 주석처리 되어있다. 따라서 두 문장은 모두 매크로에 의해 컴파일 전에 (void)0U로 치환되고, 이는 아무 의미 없는 문장이므로 컴파일러가 기계어를 생성하지 않아 실행되지 않는다. 실제로 디버깅 과정에서 해당 문장들은 거치지 않고 바로 통과된다. 그래도 파라미터로 사용된 IS_GPIO_PIN()과 IS_GPIO_PIN_ACTION() 분석은 진행하였다.
 
 ### IS_GPIO_PIN(GPIO_Pin)
 
 GPIO_PIN == GPIO_LED_Pin == 8192, GPIO_PIN_MASK == 65535, ~GPIO_PIN_MASK == 4294901760 이다.
-따라서 (8192 & 65535 == 8192) != 0x00u 이므로 True, (8192 & 4294901760 == 0) == 0x00u 이므로 False이다. True && False == False이므로 리턴값은 0이다.
+따라서 (8192 & 65535 == 8192) != 0x00u 이므로 True, (8192 & 4294901760 == 0) == 0x00u 이므로 True이다. True && True == True이므로 리턴값은 1이다.
 
 ### IS_GPIO_PIN_ACTION(PinState)
 
@@ -188,12 +188,18 @@ GPIOx->BSRR는 파라미터로 사용된 GPIO(현재 설정상 GPIOC)의 BSRR �
 
 그동안은 레지스터 내부 값을 초기화할 때 OR 연산을 사용했다. 그런데 지금은 = 연산을 통해 값을 완전히 새로 초기화한다. 그 이유는 다음과 같다.
 
+- 대부분의 레지스터는 저장용이다. 각 비트들이 의미하는 바가 다르므로, 일부 내용을 수정하기 위해서는 단순히 쓰기 작업만 해서는 안된다.
+- 먼저 값을 읽어온 다음, 값을 수정하고, 다시 값을 쓰는 단계로 이루어진다.
+- 그러나 BSRR 레지스터는 명령용이다. 0인 핀은 아무것도 하지 마라, 1인 핀은 on/off 하라는 의미이다. 따라서 값을 읽어올 필요 없이 곧바로 값을 써버리면 된다.
+- 이 방식은 원자적(atomic)으로 이뤄지기 때문에 인터럽트의 문제도 해결된다.
+- 정리하자면, 명령용 레지스터(BSRR 등)는 "레지스터 = 값" 의 형태로 바로 쓰면 되고, 
+저장용 레지스터(CRH, CRL 등)에서 일부 비트만 수정할 때는 "레지스터 = 레지스터 포함 계산식" 처럼 현재 값을 읽는 계산식 형태로 써야 한다. 그래야 같은 레지스터를 쓰는 다른 핀의 설정이 지워지지 않고, 나중에 핀을 추가해도 기존 코드를 수정하지 않아도 된다.
+
 - 레퍼런스 매뉴얼에서 GPIOx_BSRR 파티를 보면, BSRR 레지스터는 총 4바이트 공간을 사용하고, 0~15 비트는 SET일때, 16~31 비트는 RESET일때 사용한다.
 - 현재 우리가 다루는 핀은 PC13이다. 이는 GPIOC 포트의 13번 핀이라는 뜻이다. 따라서 우리는 GPIOC_BSRR의 13번 비트를 조작하고자 하는 것이다.
-- 13번 핀은, SET일 때는 12번 비트, RESET일때는 28번 비트를 의미한다.
-- 따라서 SET일때는 12번 비트를 켜기 위해 8192를, (8192는 0b 0010 0000 000 0000 이다. 0~15번 비트 중 12번 비트만 활성화 상태)
-RESET일때는 28번 비트를 켜기 위해 8192 << 16u를 직접 대입하여 초기화한다.(0b 0010 0000 000 0000를 왼쪽으로 16비트 이동시키면 16~31번 비트 중 28번 비트만 활성화 상태)
-- 정리하자면, BSRR 레지스터는 레지스터 공간을 반으로 나눠 사용하기 때문에 직접 대입하여 초기화 하는 방식을 채택한 것으로 추측된다.
+- 13번 핀은, SET일 때는 13번 비트, RESET일때는 29번 비트를 의미한다.
+- 따라서 SET일때는 13번 비트를 켜기 위해 8192를, (8192는 0b 0010 0000 0000 0000 이다. 0~15번 비트 중 13번 비트만 활성화 상태)
+RESET일때는 29번 비트를 켜기 위해 8192 << 16u를 직접 대입하여 초기화한다.(0b 0010 0000 0000 0000를 왼쪽으로 16비트 이동시키면 16~31번 비트 중 29번 비트만 활성화 상태)
 
 
 ## HAL_GPIO_Init(GPIO_LED_GPIO_Port, &GPIO_InitStruct);
@@ -280,7 +286,7 @@ void HAL_GPIO_Init(GPIO_TypeDef  *GPIOx, GPIO_InitTypeDef *GPIO_Init)
 ### while (((GPIO_Init->Pin) >> position) != 0x00u)
 
 GPIO_Init->Pin == 8192 == 0b 0010 0000 0000 0000이고, position은 현재 0이다. position은 while문이 한바퀴 돌 때마다 1씩 증가한다.
-while문의 조건문은 (GPIO_Init->Pin) >> position != 0x00u 이다. 이는 position == 14이 되어서 8192 >> 14 == 0 이 되었을 때 처음으로 거짓이 되어 반복문을 탈출한다. 따라서 position이 0~13 인 13바퀴동안 내부 문장들이 반복실행된다.
+while문의 조건문은 (GPIO_Init->Pin) >> position != 0x00u 이다. 이는 position == 14이 되어서 8192 >> 14 == 0 이 되었을 때 처음으로 거짓이 되어 반복문을 탈출한다. 따라서 position이 0~13 인 14바퀴동안 내부 문장들이 반복실행된다.
 
 ioposition의 초기값은 0x01이고, position의 값 만큼 왼쪽으로 쉬프트된다. iocurrent는 GPIO_Init->Pin과 ioposition의 AND 연산값이다.
 
@@ -312,17 +318,17 @@ GPIO_PIN_8을 기준으로 configregister가 사용하는 레지스터가 달라
 ### MODIFY_REG((*configregister), ((GPIO_CRL_MODE0 | GPIO_CRL_CNF0) << registeroffset), (config << registeroffset));
 
 *configregister == 1145324612, GPIO_CRL_MODE0 == 3, GPIO_CRL_CNF0 == 12, registeroffset == 20, config == 2이다.
-GPIO_CRL_MODE0 | GPIO_CRL_CNF0 == 3 | 12 == 0b 0011 | 0b 1100 == 0b 1111 이다. 0b1111 << 20 == 0b 1111 0000 0000 0000 0000 0000 == 15,728,640이다.
-config << registeroffset == 2 << 20 == 0b 0010 << 20 == 0b 0010 0000 0000 0000 0000 0000 == 2,097,152이다.
-따라서 해당 문장은 MODIFY_REG(1145324612, 15,728,640, 2,097,152)과 같고, 
-매크로 정의에 따라 WRITE_REG(1145324612, (((READ_REG(1145324612)) & (~(15,728,640))) | (2,097,152)))의 결과가 MODIFY_REG의 결과이다.
+매크로 정의에 따르면 구조가 reg = reg에 어떠한 계산 구조이므로 값을 계산하지 않고 그대로 식 형태로 두는 것이 좋다.
+따라서 해당 문장은 MODIFY_REG(*configregister, (3u|12u)<<20, 2u << 20)과 같고, 
+매크로 정의에 따라 결과는 *configregister = ( *configregister & ~((3u|12u) << 20u)) | (2u << 20u) 이다.
 
-계산과정은 생략하여, 결과적으로 WRITE_REG(1145324612, 1143227460)으로, *configregister가 1143227460으로 초기화된다.
+참고로, 비트 연산이나 레지스터에 쓰이는 숫자에는 u를 붙어 unsigned로 부호를 제거해주는 것이 좋다. 앞으로는 유의하자.
+
 이진수로 살펴보자면, 0b 0100 0100 0100 0100 0100 0100 0100 0100 에서 0b 0100 0100 0010 0100 0100 0100 0100 0100으로 초기화되는 것이다.
-31~0번 비트 중, 21번 비트가 0에서 1로, 22번 비트가 1에서 0으로 바뀐 것이다.
+31~0번 비트 중, 21번 비트가 0에서 1로, 22번 비트가 1에서 0으로 바뀐 것이다. 이를 바탕으로 CRH 레지스터의 21, 22번 비트는 13번 핀과 관련된 비트라는 것을 알 수 있다.
 
 
-### 결론 : HAL_GPIO_Init(GPIO_LED_GPIO_Port, &GPIO_InitStruct); 이 문장은 *(0x40011004) = 1143227460 과 완전히 같다.
+### 결론 : HAL_GPIO_Init(GPIO_LED_GPIO_Port, &GPIO_InitStruct); 이 문장은 *(0x40011004) = ( *(0x40011004) & ~((3u|12u) << 20u)) | (2u << 20u) 과 완전히 같다.
 
 
 ## HAL_GPIO_Init(GPIO_SW_GPIO_Port, &GPIO_InitStruct);
@@ -330,7 +336,7 @@ config << registeroffset == 2 << 20 == 0b 0010 << 20 == 0b 0010 0000 0000 0000 0
 HAL_GPIO_Init(GPIO_LED_GPIO_Port, &GPIO_InitStruct);와 파라미터가 달라졌고, 이에 따른 함수값들이 달라지지만, 그 구조는 완전히 동일하다.
 
 
-### 결론 : HAL_GPIO_Init(GPIO_SW_GPIO_Port, &GPIO_InitStruct); 이 문장은 *(0x40010800) = 1149518916 과 완전히 같다.
+### 결론 : HAL_GPIO_Init(GPIO_SW_GPIO_Port, &GPIO_InitStruct); 이 문장은 *(0x40010810) = 1, *(0x40010800) = ( *(0x40010800) & ~((3u | 12u) << 0u)) | ((0u + 8u) << 0u); 과 완전히 같다.
 
 
 ## 최종결론
@@ -338,20 +344,25 @@ HAL_GPIO_Init(GPIO_LED_GPIO_Port, &GPIO_InitStruct);와 파라미터가 달라�
 MX_GPIO_Init(); 는 다음 코드와 완전히 동일한 결과를 가져온다.
 
 ```C
-volatile unsigned int *reg0 = 0x40021018;
-volatile unsigned int *reg1 = 0x40011010;
-volatile unsigned int *reg2 = 0x40011004;
-volatile unsigned int *reg3 = 0x40010800;
-volatile unsigned int *reg4 = 0x40010808; // HAL_GPIO_ReadPin에서 사용되는 GPIOA->IDR의 주소.
+volatile unsigned int *reg0 = (volatile unsigned int *) 0x40021018;
+volatile unsigned int *reg1 = (volatile unsigned int *) 0x40011010;
+volatile unsigned int *reg2 = (volatile unsigned int *) 0x40011004;
+volatile unsigned int *reg3 = (volatile unsigned int *) 0x40010800;
+volatile unsigned int *reg4 = (volatile unsigned int *) 0x40010810; 
+// HAL_GPIO_Init(GPIO_SW_GPIO_Port, &GPIO_InitStruct); 에서 사용되는 GPIOA->BSRR의 주소.
+volatile unsigned int *reg5 = (volatile unsigned int *) 0x40010808; 
+// HAL_GPIO_ReadPin에서 사용되는 GPIOA->IDR의 주소.
 
 *reg0 |= 16;
 *reg0 |= 4;
 
 *reg1 = 8192; // SET으로 초기값 설정
 
-*reg2 = 1143227460;
+*reg2 = (*reg2 & ~((3u|12u) << 20u)) | (2u << 20u);
 
-*reg3 = 1149518916;
+*reg3 = (*reg3 & ~((3u | 12u) << 0u)) | ((0u + 8u) << 0u);
+
+*reg4 = 1u;
 ```
 
 또한 기존에 while(1) 내부에서 작성한 동작 코드인
@@ -387,7 +398,7 @@ HAL_Delay(100);
 HAL_Delay(100);
 
 // 버튼을 누르면 켜지고, 떼면 꺼짐
-if(*reg4 & 1 != 0)
+if((*reg5 & 1) != 0)
 {
     *reg1 = 8192;
 }
@@ -416,17 +427,19 @@ while (1)
 }
 
 // 수정 후
-volatile unsigned int *reg0 = 0x40021018;
-volatile unsigned int *reg1 = 0x40011010;
-volatile unsigned int *reg2 = 0x40011004;
-volatile unsigned int *reg3 = 0x40010800;
-volatile unsigned int *reg4 = 0x40010808;
+volatile unsigned int *reg0 = (volatile unsigned int *) 0x40021018;
+volatile unsigned int *reg1 = (volatile unsigned int *) 0x40011010;
+volatile unsigned int *reg2 = (volatile unsigned int *) 0x40011004;
+volatile unsigned int *reg3 = (volatile unsigned int *) 0x40010800;
+volatile unsigned int *reg4 = (volatile unsigned int *) 0x40010810;
+volatile unsigned int *reg5 = (volatile unsigned int *) 0x40010808;
 
 *reg0 |= 16;
 *reg0 |= 4;
-*reg1 = 8192 << 16u; // SET으로 초기값 설정
-*reg2 = 1143227460;
-*reg3 = 1149518916;
+*reg1 = 8192;
+*reg2 = (*reg2 & ~((3u|12u) << 20u)) | (2u << 20u);
+*reg3 = (*reg3 & ~((3u | 12u) << 0u)) | ((0u + 8u) << 0u);
+*reg4 = 1u;
 
 while (1)
 {
@@ -437,7 +450,7 @@ while (1)
     HAL_Delay(100);
 
     // 버튼을 누르면 켜지고, 떼면 꺼짐
-    if(*reg4 & 1 != 0)
+    if((*reg5 & 1) != 0)
 	{
 	    *reg1 = 8192;
 	}
@@ -458,12 +471,9 @@ while (1)
 
     - SET_BIT()와 READ_BIT() 사이의 /* Delay after an RCC peripheral clock enabling */ 가 의미하는 바는 뭘까?
 
+    -> 클럭 활성화 비트를 켠 뒤, 실제로 주변장치에 클럭이 공급되기까지 버스 클럭 몇 사이클이 걸린다. 비트를 켜자마자 바로 해당 주변장치(GPIO 등)의 레지스터에 쓰면 그 쓰기가 무시될 수 있다. 그래서 같은 레지스터를 한 번 읽어서(READ_BIT) 앞의 쓰기가 확실히 끝나도록 하고, 그만큼 시간을 버는 것이다. 읽은 값 자체는 필요 없다. (STM32 칩의 알려진 하드웨어 제약 사항을 정리한 에라타(errata) 문서에 관련 내용이 있다.)
+
+
     - UNUSED()에 /* To avoid gcc/g++ warnings */ 라는 주석이 붙어있다. 이 함수가 컴파일러 경고를 피하기 위한 용도라는 것은 알겠는데, 왜 컴파일러 경고를 피하기 위해서 이런 형태의 함수가 사용되어야 하는걸까? 그리고 이게 없으면 왜 경고가 발생하는걸까?
 
-    - GPIOC의 클럭 활성화 조건은 RCC->APB2ENR 값이 17인 것이라고 생각했는데, 나중에 GPIOA를 활성화 하는 문장에서 값이 21로 바뀌었다. 그럼 이 과정에서 GPIOC의 클럭은 다시 비활성화 되는 것인가? 레지스터 내부 값 변경과 클럭 활성화와의 상관관계와 원리가 궁금하다.
-
-    - RCC는 무엇인가?
-
-2. GPIOA->IDR의 주소는 계속 바뀌던데, 왜 그런걸까?
-
-3. 
+    -> tmpreg는 값을 받기만 하고 어디에도 사용되지 않는다. GCC는 이런 변수를 발견하면 "값을 넣었는데 쓰지 않는 변수가 있다(set but not used)"는 경고를 낸다. 실수로 변수를 안 쓴 경우를 잡아주기 위한 경고다. (void)X는 X를 void로 형변환하는 표현으로, "이 변수를 일부러 사용하지 않는 것"이라고 컴파일러에게 알려준다. 그래서 경고가 사라지고, 기계어는 만들어지지 않는다. 또한 tmpreg가 __IO(= volatile)로 선언된 이유는, 사용하지 않는 값이라고 컴파일러가 최적화 과정에서 읽기 동작 자체를 지워버리지 못하게 하기 위해서다. 위의 "읽어서 기다리기"가 사라지면 안 되기 때문이다.
